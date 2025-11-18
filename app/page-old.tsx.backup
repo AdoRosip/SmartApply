@@ -1,0 +1,531 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { storage, sessionStorageUtil } from '@/lib/storage';
+import { getActionableError, ErrorWithHelp } from '@/lib/errors';
+import Toast from '@/components/Toast';
+import ComparisonModal from '@/components/ComparisonModal';
+import EmptyState from '@/components/EmptyState';
+import FileUploadZone from '@/components/FileUploadZone';
+import DocumentPreview from '@/components/DocumentPreview';
+
+interface FormData {
+  name: string;
+  companyName: string;
+  jobTitle: string;
+  jobDescription: string;
+  baseCV: string;
+  baseCoverLetter: string;
+}
+
+interface UploadedFile {
+  content: string;
+  filename: string;
+}
+
+interface TailoredDocuments {
+  cv: string;
+  coverLetter: string;
+  cvFilename: string;
+  coverLetterFilename: string;
+}
+
+export default function Home() {
+  const [formData, setFormData] = useState<FormData>({
+    name: '',
+    companyName: '',
+    jobTitle: '',
+    jobDescription: '',
+    baseCV: '',
+    baseCoverLetter: '',
+  });
+
+  const [cvFile, setCvFile] = useState<UploadedFile | null>(null);
+  const [coverLetterFile, setCoverLetterFile] = useState<UploadedFile | null>(null);
+  const [uploadingCV, setUploadingCV] = useState(false);
+  const [uploadingCoverLetter, setUploadingCoverLetter] = useState(false);
+
+  const [results, setResults] = useState<TailoredDocuments | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<ErrorWithHelp | null>(null);
+  
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const [showComparison, setShowComparison] = useState(false);
+  const [comparisonTab, setComparisonTab] = useState<'cv' | 'coverLetter'>('cv');
+
+  // Load saved data on mount
+  useEffect(() => {
+    // Load base documents from localStorage
+    const savedCV = storage.getBaseCV();
+    const savedCoverLetter = storage.getBaseCoverLetter();
+    const savedName = storage.getUserName();
+
+    // Load job data from sessionStorage
+    const savedJobData = sessionStorageUtil.getJobData();
+
+    setFormData(prev => ({
+      ...prev,
+      name: savedName || '',
+      companyName: savedJobData?.companyName || '',
+      jobTitle: savedJobData?.jobTitle || '',
+      jobDescription: savedJobData?.jobDescription || '',
+      baseCV: savedCV?.content || '',
+      baseCoverLetter: savedCoverLetter?.content || '',
+    }));
+
+    if (savedCV) {
+      setCvFile({ content: savedCV.content, filename: savedCV.filename });
+    }
+    if (savedCoverLetter) {
+      setCoverLetterFile({ content: savedCoverLetter.content, filename: savedCoverLetter.filename });
+    }
+  }, []);
+
+  const handleInputChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+
+    // Save to appropriate storage
+    if (name === 'name') {
+      storage.setUserName(value);
+    } else if (['companyName', 'jobTitle', 'jobDescription'].includes(name)) {
+      // Update session storage for job-specific data
+      const jobData = {
+        companyName: name === 'companyName' ? value : formData.companyName,
+        jobTitle: name === 'jobTitle' ? value : formData.jobTitle,
+        jobDescription: name === 'jobDescription' ? value : formData.jobDescription,
+      };
+      sessionStorageUtil.setJobData(jobData.companyName, jobData.jobTitle, jobData.jobDescription);
+    }
+  };
+
+  const handleFileUpload = async (
+    file: File,
+    type: 'cv' | 'coverLetter'
+  ) => {
+    const setUploading = type === 'cv' ? setUploadingCV : setUploadingCoverLetter;
+    setUploading(true);
+    setError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const response = await fetch('/api/parse-docx', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to parse document');
+      }
+
+      const data = await response.json();
+      const uploadedFile: UploadedFile = {
+        content: data.text,
+        filename: data.filename,
+      };
+
+      if (type === 'cv') {
+        setCvFile(uploadedFile);
+        setFormData(prev => ({ ...prev, baseCV: data.text }));
+        storage.setBaseCV(data.text, data.filename);
+        setToast({ message: 'CV saved locally', type: 'success' });
+      } else {
+        setCoverLetterFile(uploadedFile);
+        setFormData(prev => ({ ...prev, baseCoverLetter: data.text }));
+        storage.setBaseCoverLetter(data.text, data.filename);
+        setToast({ message: 'Cover Letter saved locally', type: 'success' });
+      }
+    } catch (err) {
+      const actionableError = getActionableError(err);
+      setError(actionableError);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleTextInput = (
+    e: React.ChangeEvent<HTMLTextAreaElement>,
+    type: 'cv' | 'coverLetter'
+  ) => {
+    const { value } = e.target;
+    
+    if (type === 'cv') {
+      setFormData(prev => ({ ...prev, baseCV: value }));
+      setCvFile({ content: value, filename: 'CV.txt' });
+      storage.setBaseCV(value, 'CV.txt');
+      if (value.length > 50) {
+        setToast({ message: 'CV saved locally', type: 'success' });
+      }
+    } else {
+      setFormData(prev => ({ ...prev, baseCoverLetter: value }));
+      setCoverLetterFile({ content: value, filename: 'CoverLetter.txt' });
+      storage.setBaseCoverLetter(value, 'CoverLetter.txt');
+      if (value.length > 50) {
+        setToast({ message: 'Cover Letter saved locally', type: 'success' });
+      }
+    }
+  };
+
+  const clearStoredData = () => {
+    if (confirm('Are you sure you want to clear all saved documents? This cannot be undone.')) {
+      storage.clearBaseDocuments();
+      sessionStorageUtil.clearJobData();
+      setCvFile(null);
+      setCoverLetterFile(null);
+      setFormData({
+        name: '',
+        companyName: '',
+        jobTitle: '',
+        jobDescription: '',
+        baseCV: '',
+        baseCoverLetter: '',
+      });
+      setResults(null);
+      setError(null);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setResults(null);
+
+    try {
+      const response = await fetch('/api/tailor', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(formData),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to tailor documents');
+      }
+
+      const data = await response.json();
+      setResults(data);
+      setToast({ message: 'Documents tailored successfully!', type: 'success' });
+    } catch (err) {
+      const actionableError = getActionableError(err);
+      setError(actionableError);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleReset = () => {
+    sessionStorageUtil.clearJobData();
+    setFormData(prev => ({
+      ...prev,
+      companyName: '',
+      jobTitle: '',
+      jobDescription: '',
+    }));
+    setResults(null);
+    setError(null);
+  };
+
+  const downloadDocument = async (type: 'cv' | 'coverLetter') => {
+    if (!results) return;
+
+    try {
+      const response = await fetch('/api/generate-docx', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          content: type === 'cv' ? results.cv : results.coverLetter,
+          filename: type === 'cv' ? results.cvFilename : results.coverLetterFilename,
+          title: type === 'cv' ? 'Tailored CV' : 'Tailored Cover Letter',
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to generate document');
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = type === 'cv' ? results.cvFilename : results.coverLetterFilename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err) {
+      alert('Failed to download document');
+    }
+  };
+
+  return (
+    <div className="container">
+      <div className="header">
+        <h1>SmartApply</h1>
+        <p>AI-Powered CV and Cover Letter Tailoring</p>
+      </div>
+
+      <form onSubmit={handleSubmit}>
+        <div className="form-section">
+          <h2>Personal Information</h2>
+          <div className="form-group">
+            <label htmlFor="name">Your Name</label>
+            <input
+              type="text"
+              id="name"
+              name="name"
+              value={formData.name}
+              onChange={handleInputChange}
+              required
+              placeholder="John Doe"
+            />
+          </div>
+        </div>
+
+        <div className="form-section">
+          <h2>Target Job Information</h2>
+          <div className="form-group">
+            <label htmlFor="companyName">Company Name</label>
+            <input
+              type="text"
+              id="companyName"
+              name="companyName"
+              value={formData.companyName}
+              onChange={handleInputChange}
+              required
+              placeholder="e.g., Google"
+            />
+          </div>
+          <div className="form-group">
+            <label htmlFor="jobTitle">Job Title</label>
+            <input
+              type="text"
+              id="jobTitle"
+              name="jobTitle"
+              value={formData.jobTitle}
+              onChange={handleInputChange}
+              required
+              placeholder="e.g., Senior Software Engineer"
+            />
+          </div>
+          <div className="form-group">
+            <label htmlFor="jobDescription">Job Description</label>
+            <textarea
+              id="jobDescription"
+              name="jobDescription"
+              value={formData.jobDescription}
+              onChange={handleInputChange}
+              required
+              rows={8}
+              placeholder="Paste the full job description here..."
+            />
+          </div>
+        </div>
+
+        <div className="form-section">
+          <h2>Your Documents</h2>
+          
+          <div className="form-group">
+            <label>
+              Base CV
+              <span className="file-info"> (Upload .docx or paste text)</span>
+            </label>
+            
+            <FileUploadZone
+              onFileSelect={(file) => handleFileUpload(file, 'cv')}
+              accept=".doc,.docx"
+              label="CV"
+              currentFile={cvFile}
+              isUploading={uploadingCV}
+            />
+            
+            {cvFile && (
+              <DocumentPreview
+                content={formData.baseCV}
+                filename={cvFile.filename}
+                type="cv"
+                onEdit={(content) => setFormData(prev => ({ ...prev, baseCV: content }))}
+              />
+            )}
+            
+            <div className="text-or-divider">
+              <span>OR</span>
+            </div>
+            <textarea
+              id="baseCV"
+              name="baseCV"
+              value={formData.baseCV}
+              onChange={(e) => handleTextInput(e, 'cv')}
+              required={!cvFile}
+              rows={8}
+              placeholder="Paste your base CV content here..."
+              className={cvFile ? 'has-file' : ''}
+            />
+          </div>
+
+          <div className="form-group">
+            <label>
+              Base Cover Letter
+              <span className="optional-badge">(Optional)</span>
+              <span className="file-info"> - Upload .docx or paste text</span>
+            </label>
+            
+            <FileUploadZone
+              onFileSelect={(file) => handleFileUpload(file, 'coverLetter')}
+              accept=".doc,.docx"
+              label="Cover Letter"
+              currentFile={coverLetterFile}
+              isUploading={uploadingCoverLetter}
+            />
+            
+            {coverLetterFile && (
+              <DocumentPreview
+                content={formData.baseCoverLetter}
+                filename={coverLetterFile.filename}
+                type="coverLetter"
+                onEdit={(content) => setFormData(prev => ({ ...prev, baseCoverLetter: content }))}
+              />
+            )}
+            
+            <div className="text-or-divider">
+              <span>OR</span>
+            </div>
+            <textarea
+              id="baseCoverLetter"
+              name="baseCoverLetter"
+              value={formData.baseCoverLetter}
+              onChange={(e) => handleTextInput(e, 'coverLetter')}
+              rows={6}
+              placeholder="Paste your base cover letter here (optional)..."
+              className={coverLetterFile ? 'has-file' : ''}
+            />
+          </div>
+        </div>
+
+        <div className="button-group">
+          <button type="submit" className="btn btn-primary" disabled={loading}>
+            {loading ? 'Tailoring Documents...' : 'Tailor My Documents'}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={handleReset}>
+            Reset Job Info
+          </button>
+          <button type="button" className="btn btn-danger" onClick={clearStoredData}>
+            Clear All Saved Data
+          </button>
+        </div>
+
+        {error && (
+          <div className="error-actionable">
+            <div className="error-header">
+              <span className="error-icon">⚠️</span>
+              <strong>{error.title}</strong>
+            </div>
+            <p className="error-message">{error.message}</p>
+            <div className="error-actions">
+              <strong>How to fix:</strong>
+              <ul>
+                {error.actionable.map((action, idx) => (
+                  <li key={idx}>{action}</li>
+                ))}
+              </ul>
+            </div>
+            <button 
+              className="btn-secondary" 
+              onClick={() => setError(null)}
+              style={{ marginTop: '1rem' }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </form>
+
+      {loading && (
+        <div className="loading">
+          <div className="spinner"></div>
+          <p>AI is tailoring your documents... This may take a moment.</p>
+        </div>
+      )}
+
+      {!loading && !results && !error && (
+        <EmptyState
+          icon="📝"
+          title="Ready to Tailor Your Documents"
+          description="Fill in your information above and click 'Tailor My Documents' to get started. Your CV and Cover Letter will be optimized for the job you're applying to."
+        />
+      )}
+
+      {results && (
+        <div className="results-section">
+          <div className="results-header">
+            <h2>✨ Your Tailored Documents</h2>
+            <button 
+              className="btn btn-secondary"
+              onClick={() => setShowComparison(true)}
+            >
+              📊 Compare Versions
+            </button>
+          </div>
+
+          <div className="document-card">
+            <h3>
+              Tailored CV
+              <button
+                className="btn-download"
+                onClick={() => downloadDocument('cv')}
+              >
+                📥 Download as .docx
+              </button>
+            </h3>
+            <div className="document-content">{results.cv}</div>
+          </div>
+
+          {results.coverLetter && (
+            <div className="document-card">
+              <h3>
+                Tailored Cover Letter
+                <button
+                  className="btn-download"
+                  onClick={() => downloadDocument('coverLetter')}
+                >
+                  📥 Download as .docx
+                </button>
+              </h3>
+              <div className="document-content">{results.coverLetter}</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
+
+      {/* Comparison Modal */}
+      <ComparisonModal
+        isOpen={showComparison}
+        onClose={() => setShowComparison(false)}
+        originalCV={formData.baseCV}
+        tailoredCV={results?.cv || ''}
+        originalCoverLetter={formData.baseCoverLetter || undefined}
+        tailoredCoverLetter={results?.coverLetter || undefined}
+        activeTab={comparisonTab}
+        onTabChange={setComparisonTab}
+      />
+    </div>
+  );
+}
