@@ -39,11 +39,14 @@ Original CV:
 ${baseCV}
 
 Instructions:
-1. Tailor the CV to highlight skills and experiences most relevant to this specific job
-2. Use keywords from the job description naturally
-3. Maintain the original structure but optimize content
-4. Keep the same professional tone
-5. Ensure all information remains truthful to the original CV
+1. Write in a natural, human tone - avoid corporate buzzwords, jargon, and AI-sounding phrases
+2. Focus on concrete experience and technical skills that overlap with the job requirements
+3. Highlight the specific tech stack mentioned in the job description that matches the candidate's experience
+4. Emphasize how the candidate's skills and experience can contribute real value to the company's mission
+5. Be specific about achievements and experience rather than using vague descriptors
+6. Keep it straightforward and honest - no exaggeration or fluff
+7. Maintain the original structure but optimize the content to show clear alignment with the role
+8. Use simple, direct language that a person would naturally use
 
 Return ONLY the tailored CV text, no additional commentary.`;
 
@@ -61,11 +64,17 @@ Original Cover Letter:
 ${baseCoverLetter}
 
 Instructions:
-1. Tailor the cover letter to this specific company and role
-2. Reference specific aspects of the job description
-3. Show enthusiasm for the company and role
-4. Maintain professional tone
-5. Keep it concise (under 400 words)
+1. Write in a genuine, conversational tone - avoid AI buzzwords, corporate clichés, and overly formal language
+2. NO phrases like: "leverage", "synergy", "excited to bring", "dynamic environment", "passionate about", "hit the ground running", etc.
+3. Focus on specific, overlapping skills and experience between the candidate and job requirements
+4. Mention relevant tech stack and tools where there's a clear match
+5. Explain concretely how the candidate's background can add value to what the company is doing
+6. Be direct and honest about why this role is a good fit
+7. Keep it simple and readable - write like a real person, not a robot
+8. Stay concise (under 400 words) and get to the point quickly
+9. Show understanding of the company's work and how the candidate's experience relates
+10. IMPORTANT: Replace any placeholder like [Date] with today's date (${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })})
+11. IMPORTANT: Replace any placeholder like [Hiring Manager's Name] or [Hiring Manager] with just "Hiring Manager"
 
 Return ONLY the tailored cover letter text, no additional commentary.`
       : null;

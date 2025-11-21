@@ -273,7 +273,7 @@ export default function Home() {
         body: JSON.stringify({
           content: type === 'cv' ? results.cv : results.coverLetter,
           filename: type === 'cv' ? results.cvFilename : results.coverLetterFilename,
-          title: type === 'cv' ? 'Tailored CV' : 'Tailored Cover Letter',
+          title: formData.name, // Use user's name as document title
         }),
       });
 
@@ -298,6 +298,49 @@ export default function Home() {
     }
   };
 
+  const refineDocument = async (type: 'cv' | 'coverLetter', customPrompt: string) => {
+    if (!results) return;
+
+    setWorkflowStep('loading');
+    setLoadingStage('analyzing');
+
+    try {
+      const currentContent = type === 'cv' ? results.cv : results.coverLetter;
+
+      const response = await fetch('/api/refine', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          content: currentContent,
+          customPrompt,
+          documentType: type,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to refine document');
+      }
+
+      const data = await response.json();
+      
+      // Update results with refined content
+      setResults(prev => (prev ? {
+        ...prev,
+        [type === 'cv' ? 'cv' : 'coverLetter']: data.refinedContent,
+      } : prev));
+
+      setWorkflowStep('results');
+      setToast({ message: 'Document refined successfully!', type: 'success' });
+    } catch (err) {
+      const actionableError = getActionableError(err);
+      setWorkflowStep('results');
+      setToast({ message: `Refinement failed: ${actionableError.message}`, type: 'error' });
+    }
+  };
+
   // Render loading screen
   if (workflowStep === 'loading') {
     return <LoadingScreen stage={loadingStage} />;
@@ -316,6 +359,7 @@ export default function Home() {
           onModify={handleModify}
           onStartNew={handleStartNew}
           onDownload={downloadDocument}
+          onRefine={refineDocument}
         />
 
         {toast && (
@@ -422,24 +466,12 @@ export default function Home() {
           <div className="document-upload-section">
             <h3>CV / Resume</h3>
             {!cvFile ? (
-              <>
-                <FileUploadZone
-                  onFileSelect={(file) => handleFileUpload(file, 'cv')}
-                  isUploading={uploadingCV}
-                  accept=".docx"
-                  label="Drop your CV here or click to browse"
-                />
-                <div className="divider">
-                  <span>OR</span>
-                </div>
-                <textarea
-                  value={formData.baseCV}
-                  onChange={(e) => handleTextInput(e, 'cv')}
-                  placeholder="Paste your CV text here..."
-                  rows={6}
-                  className="text-input"
-                />
-              </>
+              <FileUploadZone
+                onFileSelect={(file) => handleFileUpload(file, 'cv')}
+                isUploading={uploadingCV}
+                accept=".docx"
+                label="Drop your CV here or click to browse"
+              />
             ) : (
               <DocumentPreview
                 filename={cvFile.filename}
@@ -457,24 +489,12 @@ export default function Home() {
           <div className="document-upload-section">
             <h3>Cover Letter</h3>
             {!coverLetterFile ? (
-              <>
-                <FileUploadZone
-                  onFileSelect={(file) => handleFileUpload(file, 'coverLetter')}
-                  isUploading={uploadingCoverLetter}
-                  accept=".docx"
-                  label="Drop your Cover Letter here or click to browse"
-                />
-                <div className="divider">
-                  <span>OR</span>
-                </div>
-                <textarea
-                  value={formData.baseCoverLetter}
-                  onChange={(e) => handleTextInput(e, 'coverLetter')}
-                  placeholder="Paste your cover letter text here..."
-                  rows={6}
-                  className="text-input"
-                />
-              </>
+              <FileUploadZone
+                onFileSelect={(file) => handleFileUpload(file, 'coverLetter')}
+                isUploading={uploadingCoverLetter}
+                accept=".docx"
+                label="Drop your Cover Letter here or click to browse"
+              />
             ) : (
               <DocumentPreview
                 filename={coverLetterFile.filename}
